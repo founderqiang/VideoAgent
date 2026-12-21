@@ -33,6 +33,7 @@
 
 ## News
 
+- **[2026.12.21]** **Light Mode** can now index shot descriptions and timestamped transcripts. Search for a line of dialogue and add the matching clip to your timeline.
 - **[2026.12.20]** **Light Mode** now supports OpenAI-compatible endpoints such as Ollama, vLLM, and LM Studio, plus local transcription with `faster-whisper`. [#20](https://github.com/HKUDS/VideoAgent/pull/20)
 - **[2026.12.16]** Find shot boundaries locally with `videoagent scenes`. In Light Mode, ask [Pi](https://pi.dev/) to inspect a shot and add it to the timeline without splitting the source file.
 - **[2026.12.15]** **Light Mode** now uses **[Pi](https://pi.dev/)** by default. Describe your edits in plain language, preview the result, and export a new video without changing the original footage.
@@ -285,6 +286,18 @@ videoagent run --mode light --video clip.mp4 --prompt "Find the cuts, inspect th
 ```
 
 Pi uses `detect_scenes` and `get_scene` to inspect cuts and select clips. A cut marks a visual change, not necessarily a new story scene. Shot boundaries are cached in `.videoagent/memory/` and recomputed when the source or detection settings change. Pi sends tool results, including any requested frames, to OpenRouter.
+
+#### Find a clip by dialogue
+
+```bash
+videoagent index interview.mp4 --mode transcript
+videoagent search-transcript "the turning point" --video interview.mp4
+videoagent run --mode light --video interview.mp4 --prompt "Find the line about 'the turning point' and add the matching clip to selects.timeline."
+```
+
+Omit `--mode transcript` to also describe shots from sampled frames, or use `--mode visual` for descriptions alone. Indexing uses your configured models and saves each completed part in `.videoagent/memory/`. Repeat the command to resume. Transcription requires segment timestamps (`verbose_json` or local `faster-whisper`).
+
+`search-transcript` runs offline and shows the source time range of each matching speech segment. Omit `--video` to search all indexed videos in the project. In Pi, `index_video` builds the same index, `get_scene` reads cached descriptions and dialogue, and `search_transcript` returns clips ready for the timeline.
 
 ### Research Mode
 

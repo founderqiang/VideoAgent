@@ -10,7 +10,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-import numpy  # noqa: F401  (loaded once, before tests swap sys.modules)
+try:
+    import numpy  # Load before tests swap sys.modules; optional outside local transcription.
+except ImportError:
+    numpy = None
 
 import videoagent_cli as cli
 import videoagent_light as light
@@ -135,8 +138,10 @@ class Routing(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("ffmpeg"), "needs FFmpeg")
+@unittest.skipIf(numpy is None, "local Whisper needs NumPy")
 class LocalWhisper(unittest.TestCase):
     def test_decodes_with_ffmpeg_not_pyav(self):
+        self.addCleanup(light._whisper.cache_clear)
         with tempfile.TemporaryDirectory() as tmp:
             wav = Path(tmp) / "tone.wav"
             ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100", "-t", "1", str(wav))

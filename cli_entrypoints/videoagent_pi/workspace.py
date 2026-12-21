@@ -72,7 +72,7 @@ def files(tool, args):
 
 
 def run(command, *, cwd=None, timeout=90):
-    env = {k: v for k, v in os.environ.items() if k not in {"OPENROUTER_API_KEY", "FFREPORT"}}
+    env = {k: v for k, v in os.environ.items() if k not in {"OPENROUTER_API_KEY", "VA_API_KEY", "FFREPORT"}}
     result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
                             timeout=timeout, cwd=cwd, env=env)
     if result.returncode:

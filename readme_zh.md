@@ -29,6 +29,7 @@
 
 ## 最新动态
 
+- **[2026.12.21]** **Light Mode** 现已支持为镜头描述和带时间码的台词建立索引。搜索一句台词，即可定位对应片段并将其加入时间轴。
 - **[2026.12.20]** **Light Mode** 现已支持 Ollama、vLLM、LM Studio 等提供的 OpenAI 兼容接口，并可通过 `faster-whisper` 在本地转写语音。[#20](https://github.com/HKUDS/VideoAgent/pull/20)
 - **[2026.12.16]** 新增本地镜头检测命令 `videoagent scenes`。在 Light Mode 中，可以让 [Pi](https://pi.dev/) 查看指定镜头并加入时间轴，无需切割原视频。
 - **[2026.12.15]** **Light Mode** 现已默认使用 **[Pi](https://pi.dev/)**。你可以用自然语言描述剪辑需求，预览效果并导出成片，原始素材保持不变。
@@ -187,6 +188,18 @@ videoagent run --mode light --video clip.mp4 --prompt "检测切点，查看第�
 ```
 
 Pi 通过 `detect_scenes` 和 `get_scene` 查找镜头、查看画面并选取片段。切点表示画面变化，不一定对应剧情场景切换。镜头边界缓存在 `.videoagent/memory/`，原片或检测参数变化时会重新计算。Pi 会将工具结果（包括按需提取的画面）发送给 OpenRouter。
+
+#### 按台词查找片段
+
+```bash
+videoagent index interview.mp4 --mode transcript
+videoagent search-transcript "转折点" --video interview.mp4
+videoagent run --mode light --video interview.mp4 --prompt "找到提到「转折点」的那句台词，把对应片段加入 selects.timeline。"
+```
+
+省略 `--mode transcript` 会同时抽帧生成镜头描述，使用 `--mode visual` 则只生成镜头描述。索引使用已配置的模型，每完成一段就保存到 `.videoagent/memory/`，中断后重复运行即可续建。转写模型需要支持分段时间码（`verbose_json` 或本地 `faster-whisper`）。
+
+`search-transcript` 可离线检索，返回每段匹配台词在原片中的起止时间。省略 `--video` 可搜索项目内所有已索引的视频。Pi 通过 `index_video` 建立同一份索引，用 `get_scene` 读取镜头描述和台词，`search_transcript` 返回的片段可以直接加入时间轴。
 
 ### Research Mode
 

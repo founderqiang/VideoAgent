@@ -37,8 +37,14 @@ const tools = [
   ["detect_scenes", "Detect and cache shot cuts locally. Source seconds, default threshold 10, min_duration 1s. Page with next_offset, keeping detection settings unchanged; limit 1-100.", {
     path, threshold: opt(num()), min_duration: opt(num()), offset: opt(int()), limit: opt(int()),
   }],
-  ["get_scene", "Inspect a shot from detect_scenes, its neighbors and timeline-ready clip. Set include_frames to view representative frames. For long shots use a zero-based window_index (30s per window).", {
+  ["get_scene", "Inspect a shot, neighbors, timeline clip and any indexed description or speech. Use include_frames for frames and window_index for 30s windows (zero-based).", {
     path, scene_id: str(), window_index: opt(int()), include_frames: opt(bool()),
+  }],
+  ["index_video", "Build or resume the requested video index. Use transcript for speech only, visual for shot descriptions, or all for both. Processes up to 6 parts; repeat with the same options if remaining > 0.", {
+    path, mode: opt(oneOf(["all", "transcript", "visual"])),
+  }],
+  ["search_transcript", "Find a spoken phrase in cached transcripts. Returns matching segments in source seconds, scene_ids and timeline clips. Optional path, offset and limit (1-50). Check indexed, partial and stale before reporting no matches.", {
+    query: str(), path: opt(path), offset: opt(int()), limit: opt(int()),
   }],
   ["view_image", "Inspect an image.", { path }],
   ["view_frame", "Inspect the frame at a timestamp in seconds.", { path, at: num() }],
@@ -54,12 +60,13 @@ const tools = [
   ["render_video", "Export a new 720p MP4 from a timeline on request.", { path, output: str() }],
 ];
 
-const media = new Set(["detect_scenes", "get_scene", "view_image", "view_frame", "view_contact_sheet",
+const media = new Set(["detect_scenes", "get_scene", "index_video", "search_transcript", "view_image", "view_frame", "view_contact_sheet",
   "view_video", "listen_audio", "transcribe"]);
-const remote = new Set(["view_video", "listen_audio", "transcribe", "generate_speech"]);
+const remote = new Set(["view_video", "listen_audio", "transcribe", "generate_speech", "index_video"]);
 let attachment = options.video;
 
 function execute(name, args, signal) {
+  if (name === "search_transcript" && !args.path && !options.allowMedia) args = { ...args, path: attachment };
   if (media.has(name) && !options.allowMedia && (!attachment || normalize(args.path) !== normalize(attachment))) {
     throw new Error("This media needs --allow-media or an explicit /video attachment.");
   }
@@ -98,6 +105,9 @@ const systemPrompt = [
   "Inspect sources before editing. Use non-destructive .timeline files. Preview and check the result",
   "before a requested export. Never report an edit, export or observation without tool evidence.",
   "For shot boundaries use detect_scenes. Cuts do not establish narrative content; inspect frames before describing it.",
+  "For dialogue, call search_transcript first. Use a matching clip directly for timeline edits.",
+  "Do not re-transcribe or re-index a match unless the user requests verification. Only index requested media.",
+  "For missing speech use transcript mode. Report partial coverage; never invent word timestamps.",
   "Only create or change files at the user's request. Never generate speech unless requested.",
   options.allowMedia ? "You may analyze workspace media." : "Only explicitly attached media may be analyzed.",
 ].join(" ");

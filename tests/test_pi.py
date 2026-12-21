@@ -46,6 +46,8 @@ class Workspace(unittest.TestCase):
         self.assertIn("view_frame", result.stdout)
         self.assertIn("detect_scenes", result.stdout)
         self.assertIn("get_scene", result.stdout)
+        self.assertIn("index_video", result.stdout)
+        self.assertIn("search_transcript", result.stdout)
         self.assertIn("edit_timeline", result.stdout)
         self.assertNotIn("bash", result.stdout)
 

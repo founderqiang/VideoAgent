@@ -1,6 +1,7 @@
 """Local shot boundaries in source seconds, shared by the CLI and Pi."""
 
 import hashlib
+import json
 import math
 import sqlite3
 import subprocess
@@ -38,6 +39,12 @@ def database():
                     scan TEXT NOT NULL REFERENCES videos(scan) ON DELETE CASCADE,
                     number INTEGER NOT NULL, start REAL NOT NULL, end REAL NOT NULL,
                     PRIMARY KEY(scan, number)
+                );
+                CREATE TABLE IF NOT EXISTS index_parts (
+                    scan TEXT NOT NULL REFERENCES videos(scan) ON DELETE CASCADE,
+                    kind TEXT NOT NULL, profile TEXT NOT NULL,
+                    start REAL NOT NULL, end REAL NOT NULL, body TEXT NOT NULL,
+                    PRIMARY KEY(scan, kind, start)
                 );
             """)
             yield db
@@ -116,6 +123,20 @@ def detect_scenes(path, threshold=10.0, min_duration=1.0, offset=0, limit=20):
             "next_offset": offset + limit if offset + limit < total else None}
 
 
+def window_memory(db, scan, start, end):
+    memory = {}
+    for row in db.execute("""
+        SELECT kind, body FROM index_parts WHERE scan=? AND start<? AND end>? ORDER BY start
+    """, (scan, end, start)):
+        if row["kind"] == "visual":
+            memory["description"] = row["body"]
+        elif row["kind"] == "transcript":
+            memory.setdefault("transcript", []).extend(
+                cue for cue in json.loads(row["body"]) if cue["start"] < end and cue["end"] > start
+            )
+    return memory
+
+
 def get_scene(path, scene_id, window_index=0):
     video = local(path, VIDEO)
     scan, _, number = scene_id.rpartition("-")
@@ -126,13 +147,14 @@ def get_scene(path, scene_id, window_index=0):
             SELECT * FROM videos JOIN scenes USING(scan)
             WHERE path=? AND scan=? AND number=?
         """, (str(video), scan, int(number))).fetchone()
-    if not row or row["fingerprint"] != fingerprint(video):
-        raise ValueError("Unknown or stale scene. Run detect_scenes on this video again.")
-    scene = scene_info(scan, row)
-    if type(window_index) is not int or not 0 <= window_index < scene["window_count"]:
-        raise ValueError("Window index outside scene (zero-based).")
-    start = row["start"] + window_index * WINDOW_SECONDS
-    end = min(start + WINDOW_SECONDS, row["end"])
+        if not row or row["fingerprint"] != fingerprint(video):
+            raise ValueError("Unknown or stale scene. Run detect_scenes on this video again.")
+        scene = scene_info(scan, row)
+        if type(window_index) is not int or not 0 <= window_index < scene["window_count"]:
+            raise ValueError("Window index outside scene (zero-based).")
+        start = row["start"] + window_index * WINDOW_SECONDS
+        end = min(start + WINDOW_SECONDS, row["end"])
+        scene.update(window_memory(db, scan, start, end))
     i = row["number"]
     return {**scene, "path": str(video),
             "previous_scene_id": f"{scan}-{i - 1}" if i > 1 else None,

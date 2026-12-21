@@ -59,6 +59,42 @@ def load_config() -> dict:
     return settings
 
 
+def light_settings(settings):
+    defaults = yaml.safe_load((APP / RESOURCES[CONFIG]).read_bytes())["models"]
+    overrides = settings.get("models", {})
+    if not isinstance(overrides, dict):
+        raise ValueError(f"Expected a models mapping in {CONFIG}.")
+    provider = settings.get("provider")
+    if provider is not None and not isinstance(provider, dict):
+        raise ValueError(f"Expected a provider mapping in {CONFIG}.")
+    return {key: overrides.get(key, value) for key, value in defaults.items()}, provider
+
+
+def build_index(args):
+    from contextlib import nullcontext
+
+    from videoagent_light import APIError, LightSession, OpenAI, endpoint, error_message, local_transcription
+    from videoagent_pi.memory import index_video
+
+    models, provider = light_settings(load_config())
+    if args.mode == "transcript" and local_transcription(models["transcription"]):
+        connection = nullcontext()
+    else:
+        base_url, key = endpoint(provider)
+        connection = OpenAI(api_key=key, base_url=base_url, timeout=120, max_retries=0)
+    try:
+        with connection as client:
+            result = index_video(LightSession(client, models), args.path, args.mode, args.max_parts)
+    except APIError as exc:
+        raise ValueError(error_message(exc)) from None
+    print(f'{result["path"]}: {result["shots"]} shots, {result["processed"]} new parts, '
+          f'{result["cached"]} cached, {result["remaining"]} remaining')
+    if not result["has_audio"] and args.mode != "visual":
+        print("No audio stream. Skipped transcription.")
+    if result["remaining"]:
+        print("Repeat the command to resume.")
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="videoagent")
     parser.add_argument("--version", action="version", version=f"VideoAgent {version('videoagent')}")
@@ -70,6 +106,16 @@ def main(argv=None) -> int:
     scenes.add_argument("--min-duration", type=float, default=1, help="Minimum shot duration in seconds")
     scenes.add_argument("--offset", type=int, default=0, help="Number of shots to skip")
     scenes.add_argument("--limit", type=int, default=20, help="Shots per page (1-100)")
+    index = commands.add_parser("index", help="Build or resume a Light mode video index")
+    index.add_argument("path", help="Video path relative to the workspace")
+    index.add_argument("--mode", choices=("all", "visual", "transcript"), default="all",
+                       help="Index shot descriptions, speech or both (default: all)")
+    index.add_argument("--max-parts", type=int, help="Stop after this many new parts")
+    search = commands.add_parser("search-transcript", help="Find a phrase in local transcripts without an API key")
+    search.add_argument("query")
+    search.add_argument("--video", help="Restrict results to one workspace video")
+    search.add_argument("--offset", type=int, default=0)
+    search.add_argument("--limit", type=int, default=10)
     init = commands.add_parser("init", help="Prepare the current directory as a VideoAgent workspace")
     init.add_argument("--mode", choices=MODES, help="Default for a new workspace (default: research)")
     run = commands.add_parser("run", help="Start the VideoAgent conversation")
@@ -82,6 +128,22 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "index":
+            build_index(args)
+            return 0
+        if args.command == "search-transcript":
+            from videoagent_pi.memory import search_transcript
+
+            result = search_transcript(args.query, args.video, args.limit, args.offset)
+            print(f'Matches: {result["total"]} | Indexed videos: {result["indexed"]} '
+                  f'({result["partial"]} partial, {result["stale"]} stale)')
+            for hit in result["matches"]:
+                print(f'{hit["path"]}  {hit["start"]:.3f}-{hit["end"]:.3f}s  {hit["text"]}')
+            if result["next_offset"] is not None:
+                print(f'Next page: --offset {result["next_offset"]}')
+            if not result["indexed"] or result["partial"] or result["stale"]:
+                print("Build or resume a transcript with: videoagent index VIDEO --mode transcript")
+            return 0
         if args.command == "scenes":
             from videoagent_pi.scenes import detect_scenes
 
@@ -106,14 +168,7 @@ def main(argv=None) -> int:
         if mode not in MODES:
             parser.error(f"Set mode to research or light in {CONFIG}.")
         if mode == "light":
-            defaults = yaml.safe_load((APP / RESOURCES[CONFIG]).read_bytes())["models"]
-            overrides = settings.get("models", {})
-            if not isinstance(overrides, dict):
-                parser.error(f"Expected a models mapping in {CONFIG}.")
-            models = {key: overrides.get(key, value) for key, value in defaults.items()}
-            provider = settings.get("provider")
-            if provider is not None and not isinstance(provider, dict):
-                parser.error(f"Expected a provider mapping in {CONFIG}.")
+            models, provider = light_settings(settings)
             harness = args.harness or settings.get("harness", "pi")
             if harness == "pi":
                 from videoagent_pi import run_pi
@@ -132,5 +187,7 @@ def main(argv=None) -> int:
         return subprocess.call([sys.executable, str(APP / "main.py")])
     except KeyboardInterrupt:
         return 130
+    except subprocess.TimeoutExpired:
+        parser.exit(1, "videoagent: media processing timed out.\n")
     except (OSError, ValueError) as exc:
         parser.exit(1, f"videoagent: {exc}\n")

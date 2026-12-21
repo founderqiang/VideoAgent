@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 from collections import deque
+from functools import lru_cache
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -47,15 +48,20 @@ def local_transcription(model: str) -> str | None:
     return model[len("local:"):] or "large-v3" if isinstance(model, str) and model.startswith("local:") else None
 
 
-def transcribe_locally(path: Path, size: str) -> str:
+@lru_cache(maxsize=1)
+def _whisper(size):
     try:
         from faster_whisper import WhisperModel
     except ImportError:
         raise ValueError("models.transcription local:* needs 'pip install faster-whisper'.") from None
     try:
-        model = WhisperModel(size, device="auto", compute_type="default")
+        return WhisperModel(size, device="auto", compute_type="default")
     except Exception:  # no usable GPU runtime: fall back instead of failing the tool
-        model = WhisperModel(size, device="cpu", compute_type="int8")
+        return WhisperModel(size, device="cpu", compute_type="int8")
+
+
+def local_segments(path: Path, size: str):
+    model = _whisper(size)
     # Decode with FFmpeg (already required) instead of faster-whisper's PyAV path, which breaks
     # whenever PyAV changes its open() keywords (e.g. av>=16 dropped metadata_errors).
     import numpy
@@ -63,7 +69,11 @@ def transcribe_locally(path: Path, size: str) -> str:
                           "-ar", "16000", "pipe:1"], capture_output=True, check=True, timeout=600).stdout
     audio = numpy.frombuffer(pcm, numpy.int16).astype(numpy.float32) / 32768.0
     segments, _info = model.transcribe(audio, vad_filter=True)
-    text = " ".join(segment.text.strip() for segment in segments).strip()
+    return segments
+
+
+def transcribe_locally(path: Path, size: str) -> str:
+    text = " ".join(segment.text.strip() for segment in local_segments(path, size)).strip()
     if not text:
         raise ValueError("No speech found in this excerpt.")
     return text
@@ -136,6 +146,21 @@ class LightSession:
             raise ValueError("OpenRouter returned an empty answer.")
         self.remember(prompt, answer)
         return answer
+
+    def transcribe_segments(self, path: Path):
+        """Keep timing for indexing without adding audio chunks to chat history."""
+        model = self.models["transcription"]
+        size = local_transcription(model)
+        if size:
+            return local_segments(path, size)
+        response = self.client.audio.transcriptions.create(
+            model=model, file=("audio.wav", read_media(path, (".wav",))),
+            response_format="verbose_json",
+        )
+        segments = getattr(response, "segments", None)
+        if segments is None or (not segments and (getattr(response, "text", "") or "").strip()):
+            raise ValueError("Indexing needs segment timestamps. Use a verbose_json transcription model or local:small.")
+        return segments
 
     def transcribe(self, path: Path) -> str:
         size = local_transcription(self.models["transcription"])

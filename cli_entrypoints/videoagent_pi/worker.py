@@ -8,7 +8,9 @@ import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic
 
+from .vision import ask_frames, excerpt_frames
 from .workspace import AUDIO, IMAGE, VIDEO, ffmpeg, files, local, probe, source
 
 
@@ -63,29 +65,6 @@ def frames(name, args):
 
 def provider_options():
     return json.loads(os.environ.get("VA_PROVIDER") or "{}")
-
-
-def excerpt_frames(path, start, duration, count=8):
-    """Evenly spaced JPEG frames of an excerpt, for endpoints that accept images but not video."""
-    count = max(1, min(count, math.ceil(duration)))
-    filters = f"trim=duration={duration},fps=fps={count}/{duration}:start_time=0,scale='min(768,iw)':-2"
-    with TemporaryDirectory() as frames_dir:
-        ffmpeg("-ss", str(start), "-t", str(duration), *source(path), "-vf", filters,
-               "-frames:v", str(count), str(Path(frames_dir) / "frame-%02d.jpg"))
-        return [p.read_bytes() for p in sorted(Path(frames_dir).glob("frame-*.jpg"))]
-
-
-def ask_frames(session, question, frames_data, start, duration):
-    stamps = [round(start + duration * (i + 0.5) / len(frames_data), 2) for i in range(len(frames_data))]
-    content = [{"type": "text", "text": f"{question}\n\nThese are {len(frames_data)} frames sampled in order "
-                                        f"from the excerpt, at source seconds {stamps}."}]
-    content += [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(d).decode("ascii")}}
-                for d in frames_data]
-    result = session.client.chat.completions.create(
-        model=session.models["video_understanding"], messages=[{"role": "user", "content": content}])
-    if not result.choices or not result.choices[0].message.content:
-        raise ValueError("No video analysis returned.")
-    return result.choices[0].message.content
 
 
 def loudness(wav):
@@ -143,6 +122,10 @@ def dispatch(name, args):
         return text(files(name, args))
     if name == "inspect_media":
         return text(probe(local(args["path"], VIDEO | IMAGE | AUDIO)))
+    if name == "search_transcript":
+        from .memory import search_transcript
+
+        return text(search_transcript(**args))
     if name in ("detect_scenes", "get_scene"):
         from .scenes import detect_scenes, get_scene
 
@@ -155,7 +138,7 @@ def dispatch(name, args):
         return content
     if name in ("view_frame", "view_image", "view_contact_sheet"):
         return frames(name, args)
-    if name in ("view_video", "listen_audio", "transcribe", "generate_speech"):
+    if name in ("view_video", "listen_audio", "transcribe", "generate_speech", "index_video"):
         from videoagent_light import APIError, BASE_URL, LightSession, OpenAI, error_message
 
         api_key = os.environ.get("VA_API_KEY") or os.environ["OPENROUTER_API_KEY"]
@@ -163,6 +146,11 @@ def dispatch(name, args):
                     timeout=120, max_retries=0) as client, TemporaryDirectory() as tmp:
             session = LightSession(client, json.loads(os.environ["VA_MODELS"]))
             try:
+                if name == "index_video":
+                    from .memory import index_video
+
+                    return text(index_video(session, args["path"], args.get("mode", "all"),
+                                            max_parts=6, deadline=monotonic() + 170))
                 return analyze(session, name, args, Path(tmp))
             except APIError as exc:
                 raise ValueError(error_message(exc)) from None
