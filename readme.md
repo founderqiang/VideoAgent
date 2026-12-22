@@ -33,6 +33,7 @@
 
 ## News
 
+- **[2026.12.22]** **Light Mode** now supports semantic video search. Find moments across your footage using natural language, discover similar shots, and turn search results into edits.
 - **[2026.12.21]** **Light Mode** can now index shot descriptions and timestamped transcripts. Search for a line of dialogue and add the matching clip to your timeline.
 - **[2026.12.20]** **Light Mode** now supports OpenAI-compatible endpoints such as Ollama, vLLM, and LM Studio, plus local transcription with `faster-whisper`. [#20](https://github.com/HKUDS/VideoAgent/pull/20)
 - **[2026.12.16]** Find shot boundaries locally with `videoagent scenes`. In Light Mode, ask [Pi](https://pi.dev/) to inspect a shot and add it to the timeline without splitting the source file.
@@ -298,6 +299,18 @@ videoagent run --mode light --video interview.mp4 --prompt "Find the line about 
 Omit `--mode transcript` to also describe shots from sampled frames, or use `--mode visual` for descriptions alone. Indexing uses your configured models and saves each completed part in `.videoagent/memory/`. Repeat the command to resume. Transcription requires segment timestamps (`verbose_json` or local `faster-whisper`).
 
 `search-transcript` runs offline and shows the source time range of each matching speech segment. Omit `--video` to search all indexed videos in the project. In Pi, `index_video` builds the same index, `get_scene` reads cached descriptions and dialogue, and `search_transcript` returns clips ready for the timeline.
+
+#### Search by meaning or by example
+
+```bash
+videoagent index coast.mp4 --mode visual
+videoagent search-video "waves breaking on a rocky shore" --video coast.mp4
+videoagent similar-shots coast.mp4 SCENE_ID --limit 3
+```
+
+Replace `SCENE_ID` with an ID from the search results. Omit `--video` to search across indexed videos, or add `--workspace` to find similar shots in other videos. The agent tools `search_video` and `find_similar_shots` return ranked clips with source timestamps.
+
+Semantic search sends the query and uncached shot descriptions or dialogue to `models.embedding` (default: `qwen/qwen3-embedding-8b`) and caches shot vectors locally. Similarity search reranks these results by frame color and layout. Use `--mode semantic` to skip frame comparison, or `--mode visual` to compare frames offline after `videoagent scenes`, with no model calls.
 
 ### Research Mode
 

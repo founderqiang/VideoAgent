@@ -29,6 +29,7 @@
 
 ## 最新动态
 
+- **[2026.12.22]** **Light Mode** 现已支持视频语义检索。用自然语言在多段素材中查找画面，按参考镜头寻找相似片段，并将结果直接用于剪辑。
 - **[2026.12.21]** **Light Mode** 现已支持为镜头描述和带时间码的台词建立索引。搜索一句台词，即可定位对应片段并将其加入时间轴。
 - **[2026.12.20]** **Light Mode** 现已支持 Ollama、vLLM、LM Studio 等提供的 OpenAI 兼容接口，并可通过 `faster-whisper` 在本地转写语音。[#20](https://github.com/HKUDS/VideoAgent/pull/20)
 - **[2026.12.16]** 新增本地镜头检测命令 `videoagent scenes`。在 Light Mode 中，可以让 [Pi](https://pi.dev/) 查看指定镜头并加入时间轴，无需切割原视频。
@@ -200,6 +201,18 @@ videoagent run --mode light --video interview.mp4 --prompt "找到提到「转�
 省略 `--mode transcript` 会同时抽帧生成镜头描述，使用 `--mode visual` 则只生成镜头描述。索引使用已配置的模型，每完成一段就保存到 `.videoagent/memory/`，中断后重复运行即可续建。转写模型需要支持分段时间码（`verbose_json` 或本地 `faster-whisper`）。
 
 `search-transcript` 可离线检索，返回每段匹配台词在原片中的起止时间。省略 `--video` 可搜索项目内所有已索引的视频。Pi 通过 `index_video` 建立同一份索引，用 `get_scene` 读取镜头描述和台词，`search_transcript` 返回的片段可以直接加入时间轴。
+
+#### 按语义或参考镜头检索
+
+```bash
+videoagent index coast.mp4 --mode visual
+videoagent search-video "海浪拍打礁石" --video coast.mp4
+videoagent similar-shots coast.mp4 SCENE_ID --limit 3
+```
+
+将 `SCENE_ID` 替换为搜索结果中的镜头编号。省略 `--video` 可搜索项目内所有已索引的视频；添加 `--workspace` 可跨视频查找相似镜头。Agent 工具 `search_video` 和 `find_similar_shots` 会按相关度返回带原片时间码的片段。
+
+语义检索会将查询和未缓存的镜头描述或台词发送给 `models.embedding`（默认 `qwen/qwen3-embedding-8b`），并在本地缓存镜头向量。相似镜头检索默认结合画面颜色和构图重新排序。使用 `--mode semantic` 只比较语义；使用 `--mode visual` 则只需先运行 `videoagent scenes`，即可离线比较画面，无需调用模型。
 
 ### Research Mode
 

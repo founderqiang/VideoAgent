@@ -70,23 +70,36 @@ def light_settings(settings):
     return {key: overrides.get(key, value) for key, value in defaults.items()}, provider
 
 
-def build_index(args):
+def run_memory_command(args):
     from contextlib import nullcontext
 
     from videoagent_light import APIError, LightSession, OpenAI, endpoint, error_message, local_transcription
     from videoagent_pi.memory import index_video
+    from videoagent_pi.retrieval import find_similar_shots, search_video
 
+    if args.command == "similar-shots" and args.mode == "visual":
+        return find_similar_shots(None, args.path, args.scene_id, args.window_index, args.mode, args.workspace, args.limit)
     models, provider = light_settings(load_config())
-    if args.mode == "transcript" and local_transcription(models["transcription"]):
+    if args.command == "index" and args.mode == "transcript" and local_transcription(models["transcription"]):
         connection = nullcontext()
     else:
         base_url, key = endpoint(provider)
         connection = OpenAI(api_key=key, base_url=base_url, timeout=120, max_retries=0)
     try:
         with connection as client:
-            result = index_video(LightSession(client, models), args.path, args.mode, args.max_parts)
+            session = LightSession(client, models)
+            if args.command == "index":
+                return index_video(session, args.path, args.mode, args.max_parts)
+            if args.command == "search-video":
+                return search_video(session, args.query, args.video, args.limit)
+            return find_similar_shots(session, args.path, args.scene_id, args.window_index,
+                                      args.mode, args.workspace, args.limit)
     except APIError as exc:
         raise ValueError(error_message(exc)) from None
+
+
+def build_index(args):
+    result = run_memory_command(args)
     print(f'{result["path"]}: {result["shots"]} shots, {result["processed"]} new parts, '
           f'{result["cached"]} cached, {result["remaining"]} remaining')
     if not result["has_audio"] and args.mode != "visual":
@@ -116,6 +129,18 @@ def main(argv=None) -> int:
     search.add_argument("--video", help="Restrict results to one workspace video")
     search.add_argument("--offset", type=int, default=0)
     search.add_argument("--limit", type=int, default=10)
+    semantic = commands.add_parser("search-video", help="Find indexed moments by meaning")
+    semantic.add_argument("query", help="Describe the moment to look for")
+    semantic.add_argument("--video", help="Restrict results to one workspace video")
+    similar = commands.add_parser("similar-shots", help="Find other shots like a reference scene")
+    similar.add_argument("path", help="Reference video relative to the workspace")
+    similar.add_argument("scene_id", help="Scene ID from videoagent scenes or search-video")
+    similar.add_argument("--window-index", type=int, default=0, help="Reference window in a long shot (zero-based)")
+    similar.add_argument("--mode", choices=("hybrid", "visual", "semantic"), default="hybrid",
+                         help="Hybrid reranking, local frame comparison or text similarity")
+    similar.add_argument("--workspace", action="store_true", help="Include other workspace videos")
+    for command in (semantic, similar):
+        command.add_argument("--limit", type=int, default=5, help="Maximum results (1-20)")
     init = commands.add_parser("init", help="Prepare the current directory as a VideoAgent workspace")
     init.add_argument("--mode", choices=MODES, help="Default for a new workspace (default: research)")
     run = commands.add_parser("run", help="Start the VideoAgent conversation")
@@ -130,6 +155,18 @@ def main(argv=None) -> int:
     try:
         if args.command == "index":
             build_index(args)
+            return 0
+        if args.command in ("search-video", "similar-shots"):
+            result = run_memory_command(args)
+            print(f'Searched windows: {result["searched_windows"]} | Stale videos: {result["stale"]} | '
+                  f'Windows without text: {result["windows_without_text"]}')
+            for hit in result["matches"]:
+                print(f'{hit["score"]:.3f}  {hit["path"]}  {hit["start"]:.3f}-{hit["end"]:.3f}s  '
+                      f'{hit["scene_id"]}  window {hit["window_index"]}')
+                if hit["excerpt"]:
+                    print("  " + " ".join(hit["excerpt"].split()))
+            if result["mode"] != "visual" and (not result["videos"] or result["windows_without_text"] or result["stale"]):
+                print("Build or resume a shot index with: videoagent index VIDEO --mode visual")
             return 0
         if args.command == "search-transcript":
             from videoagent_pi.memory import search_transcript

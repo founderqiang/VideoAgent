@@ -138,7 +138,12 @@ def dispatch(name, args):
         return content
     if name in ("view_frame", "view_image", "view_contact_sheet"):
         return frames(name, args)
-    if name in ("view_video", "listen_audio", "transcribe", "generate_speech", "index_video"):
+    if name == "find_similar_shots" and args.get("mode") == "visual":
+        from .retrieval import find_similar_shots
+
+        return text(find_similar_shots(None, **args))
+    if name in ("view_video", "listen_audio", "transcribe", "generate_speech", "index_video",
+                "search_video", "find_similar_shots"):
         from videoagent_light import APIError, BASE_URL, LightSession, OpenAI, error_message
 
         api_key = os.environ.get("VA_API_KEY") or os.environ["OPENROUTER_API_KEY"]
@@ -146,6 +151,11 @@ def dispatch(name, args):
                     timeout=120, max_retries=0) as client, TemporaryDirectory() as tmp:
             session = LightSession(client, json.loads(os.environ["VA_MODELS"]))
             try:
+                if name in ("search_video", "find_similar_shots"):
+                    from .retrieval import find_similar_shots, search_video
+
+                    search = search_video if name == "search_video" else find_similar_shots
+                    return text(search(session, **args))
                 if name == "index_video":
                     from .memory import index_video
 

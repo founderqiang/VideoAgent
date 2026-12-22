@@ -5,6 +5,7 @@ harness: pi  # Set to chat for the classic Python-only client.
 models:
   agent: "~deepseek/deepseek-flash-latest"
   video_understanding: qwen/qwen3.8-omni-flash
+  embedding: qwen/qwen3-embedding-8b
   transcription: openai/whisper-large-v3-turbo
   speech: google/gemini-2.5-flash-tts
   voice: Kore
@@ -23,6 +24,7 @@ models:
 # models:
 #   agent: qwen3:8b
 #   video_understanding: qwen2.5vl:7b
+#   embedding: nomic-embed-text      # model served at /embeddings
 #   transcription: local:large-v3   # faster-whisper in-process (pip install faster-whisper)
 #   speech: none                    # disables generate_speech
 

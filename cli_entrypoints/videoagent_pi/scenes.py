@@ -13,6 +13,7 @@ from .workspace import VIDEO, ffmpeg, local, probe, source
 
 CACHE = Path(".videoagent/memory/index.sqlite")
 WINDOW_SECONDS = 30
+AUDIO_SECONDS = 120
 
 
 @contextmanager
@@ -45,6 +46,11 @@ def database():
                     kind TEXT NOT NULL, profile TEXT NOT NULL,
                     start REAL NOT NULL, end REAL NOT NULL, body TEXT NOT NULL,
                     PRIMARY KEY(scan, kind, start)
+                );
+                CREATE TABLE IF NOT EXISTS retrieval_features (
+                    scan TEXT NOT NULL REFERENCES videos(scan) ON DELETE CASCADE,
+                    profile TEXT NOT NULL, item TEXT NOT NULL, data BLOB NOT NULL,
+                    PRIMARY KEY(scan, profile, item)
                 );
             """)
             yield db
@@ -123,11 +129,28 @@ def detect_scenes(path, threshold=10.0, min_duration=1.0, offset=0, limit=20):
             "next_offset": offset + limit if offset + limit < total else None}
 
 
+def current_videos(db, path=None):
+    target = str(local(path, VIDEO)) if path is not None else None
+    current = []
+    stale = 0
+    for video in db.execute("SELECT * FROM videos WHERE ? IS NULL OR path=? ORDER BY path", (target, target)):
+        try:
+            if fingerprint(local(video["path"], VIDEO)) == video["fingerprint"]:
+                current.append(video)
+                continue
+        except (ValueError, OSError):
+            pass
+        stale += 1
+    return current, stale
+
+
 def window_memory(db, scan, start, end):
     memory = {}
+    # Bound the lookup to the longest possible part, including speech across cuts.
     for row in db.execute("""
-        SELECT kind, body FROM index_parts WHERE scan=? AND start<? AND end>? ORDER BY start
-    """, (scan, end, start)):
+        SELECT kind, body FROM index_parts
+        WHERE scan=? AND kind IN ('visual', 'transcript') AND start>=? AND start<? AND end>? ORDER BY start
+    """, (scan, start - max(AUDIO_SECONDS, WINDOW_SECONDS), end, start)):
         if row["kind"] == "visual":
             memory["description"] = row["body"]
         elif row["kind"] == "transcript":

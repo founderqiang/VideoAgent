@@ -46,6 +46,13 @@ const tools = [
   ["search_transcript", "Find a spoken phrase in cached transcripts. Returns matching segments in source seconds, scene_ids and timeline clips. Optional path, offset and limit (1-50). Check indexed, partial and stale before reporting no matches.", {
     query: str(), path: opt(path), offset: opt(int()), limit: opt(int()),
   }],
+  ["search_video", "Rank indexed shot windows by meaning using descriptions and dialogue. Supply a natural-language query, optional path and limit (1-20). Returns ranked candidates with scene IDs, window indices and timeline clips, not confirmed matches.", {
+    query: str(), path: opt(path), limit: opt(int()),
+  }],
+  ["find_similar_shots", "Find other shots like a reference scene_id. Hybrid reranks semantic matches by color and layout. Visual compares frames locally after detect_scenes; semantic compares indexed text. Set workspace=true only for requested cross-video searches. Limit 1-20.", {
+    path, scene_id: str(), window_index: opt(int()), mode: opt(oneOf(["hybrid", "visual", "semantic"])),
+    workspace: opt(bool()), limit: opt(int()),
+  }],
   ["view_image", "Inspect an image.", { path }],
   ["view_frame", "Inspect the frame at a timestamp in seconds.", { path, at: num() }],
   ["view_contact_sheet", "Sample a video as a grid of frames with timestamps.", { path }],
@@ -61,18 +68,26 @@ const tools = [
 ];
 
 const media = new Set(["detect_scenes", "get_scene", "index_video", "search_transcript", "view_image", "view_frame", "view_contact_sheet",
-  "view_video", "listen_audio", "transcribe"]);
-const remote = new Set(["view_video", "listen_audio", "transcribe", "generate_speech", "index_video"]);
+  "view_video", "listen_audio", "transcribe", "search_video", "find_similar_shots"]);
+const remote = new Set(["view_video", "listen_audio", "transcribe", "generate_speech", "index_video", "search_video", "find_similar_shots"]);
 let attachment = options.video;
 
 function execute(name, args, signal) {
-  if (name === "search_transcript" && !args.path && !options.allowMedia) args = { ...args, path: attachment };
+  if (["search_transcript", "search_video"].includes(name) && !args.path && !options.allowMedia) {
+    args = { ...args, path: attachment };
+  }
+  if (name === "find_similar_shots" && args.workspace && !options.allowMedia) {
+    throw new Error("Cross-video similarity needs --allow-media.");
+  }
   if (media.has(name) && !options.allowMedia && (!attachment || normalize(args.path) !== normalize(attachment))) {
     throw new Error("This media needs --allow-media or an explicit /video attachment.");
   }
   const childEnv = { ...env };
   delete childEnv.VA_OPTIONS;
-  if (!remote.has(name)) { delete childEnv.OPENROUTER_API_KEY; delete childEnv.VA_API_KEY; }
+  if (!remote.has(name) || (name === "find_similar_shots" && args.mode === "visual")) {
+    delete childEnv.OPENROUTER_API_KEY;
+    delete childEnv.VA_API_KEY;
+  }
   return new Promise((resolve, reject) => {
     const child = spawn(env.VA_PYTHON, ["-I", "-B", "-m", "videoagent_pi.worker"], {
       stdio: ["pipe", "pipe", "inherit"], env: childEnv, signal, timeout: 330000,
@@ -108,6 +123,9 @@ const systemPrompt = [
   "For dialogue, call search_transcript first. Use a matching clip directly for timeline edits.",
   "Do not re-transcribe or re-index a match unless the user requests verification. Only index requested media.",
   "For missing speech use transcript mode. Report partial coverage; never invent word timestamps.",
+  "Use search_video for concepts and find_similar_shots for a reference shot. Scope to the requested files.",
+  "Check ranked candidates with get_scene before editing. Scores are relative, not probabilities.",
+  "If visual descriptions are missing, index only requested videos in visual mode. Never assume unindexed shots were searched.",
   "Only create or change files at the user's request. Never generate speech unless requested.",
   options.allowMedia ? "You may analyze workspace media." : "Only explicitly attached media may be analyzed.",
 ].join(" ");
