@@ -17,7 +17,7 @@ if not APP.is_dir():
 
 CONFIG_DIR = Path("environment/config")
 CONFIG = CONFIG_DIR / "config.yml"
-MODES = ("research", "light")
+MODES = ("workflow", "light")
 RESOURCES = {
     CONFIG: CONFIG_DIR / "config.example.yml",
     CONFIG_DIR / "graph.txt": CONFIG_DIR / "graph.txt",
@@ -25,6 +25,11 @@ RESOURCES = {
     CONFIG_DIR / "registry.json": CONFIG_DIR / "registry.json",
     Path("requirements-runtime.txt"): Path("requirements-runtime.txt"),
 }
+
+
+def canonical_mode(mode: str) -> str:
+    """Accept the old name in scripts and existing workspace configs."""
+    return "workflow" if mode == "research" else mode
 
 
 def init_workspace(workspace: Path, mode: str | None = None) -> None:
@@ -142,9 +147,9 @@ def main(argv=None) -> int:
     for command in (semantic, similar):
         command.add_argument("--limit", type=int, default=5, help="Maximum results (1-20)")
     init = commands.add_parser("init", help="Prepare the current directory as a VideoAgent workspace")
-    init.add_argument("--mode", choices=MODES, help="Default for a new workspace (default: research)")
+    init.add_argument("--mode", type=canonical_mode, choices=MODES, help="Default for a new workspace (default: workflow)")
     run = commands.add_parser("run", help="Start the VideoAgent conversation")
-    run.add_argument("--mode", choices=MODES, help="Override the workspace mode for this run")
+    run.add_argument("--mode", type=canonical_mode, choices=MODES, help="Override the workspace mode for this run")
     run.add_argument("--harness", choices=("pi", "chat"), help="Light: Pi agent (default) or classic chat")
     run.add_argument("--resume", action="store_true", help="Pi: resume the last session in this directory")
     run.add_argument("--allow-media", action="store_true", help="Pi: allow workspace media analysis via OpenRouter")
@@ -201,9 +206,9 @@ def main(argv=None) -> int:
             init_workspace(Path.cwd(), args.mode)
             return 0
         settings = load_config()
-        mode = args.mode or settings.get("mode", "research")
+        mode = args.mode or canonical_mode(settings.get("mode", "workflow"))
         if mode not in MODES:
-            parser.error(f"Set mode to research or light in {CONFIG}.")
+            parser.error(f"Set mode to workflow or light in {CONFIG}.")
         if mode == "light":
             models, provider = light_settings(settings)
             harness = args.harness or settings.get("harness", "pi")

@@ -1,4 +1,4 @@
-"""OpenRouter-only runtime. No Research imports or local model discovery."""
+"""Light Mode runtime, independent of Workflow Mode dependencies."""
 
 import base64
 import os

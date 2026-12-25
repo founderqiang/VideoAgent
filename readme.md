@@ -38,7 +38,7 @@
 - **[2026.12.20]** **Light Mode** now supports OpenAI-compatible endpoints such as Ollama, vLLM, and LM Studio, plus local transcription with `faster-whisper`. [#20](https://github.com/HKUDS/VideoAgent/pull/20)
 - **[2026.12.16]** Find shot boundaries locally with `videoagent scenes`. In Light Mode, ask [Pi](https://pi.dev/) to inspect a shot and add it to the timeline without splitting the source file.
 - **[2026.12.15]** **Light Mode** now uses **[Pi](https://pi.dev/)** by default. Describe your edits in plain language, preview the result, and export a new video without changing the original footage.
-- **[2026.12.14]** Introducing **Light Mode**. Explore video understanding, transcription, and narration with a single [OpenRouter](https://openrouter.ai/) API key. No local GPU or model downloads required. The original framework remains available in [Research Mode](https://github.com/HKUDS/VideoAgent/tree/research-mode).
+- **[2026.12.14]** Introducing **Light Mode**. Explore video understanding, transcription, and narration with a single [OpenRouter](https://openrouter.ai/) API key. No local GPU or model downloads required. The original framework remains available in [Workflow Mode](#workflow-mode).
 
 ## 📹 **Demo Video**
 <div>
@@ -275,7 +275,7 @@ Work in a dedicated project directory. Pi can read and edit workspace documents.
 
 For the original Python-only chat, run `videoagent run --mode light --harness chat`. This skips Node.js and FFmpeg.
 
-Use `videoagent init --mode light` in a new directory, or set `mode: light` in `environment/config/config.yml`. Customize `models` using the [template](environment/config/config.example.yml). The flag overrides the workspace for one run. Existing workspaces without a mode default to Research. Switch back with `videoagent run --mode research` in a configured Research workspace.
+Use `videoagent init --mode light` in a new directory, or set `mode: light` in `environment/config/config.yml`. Customize `models` using the [template](environment/config/config.example.yml). Workspaces without a mode default to **Workflow Mode**. Use `videoagent run --mode workflow` or `videoagent run --mode light` to switch modes for one run.
 
 #### Find and preview shots
 
@@ -312,7 +312,7 @@ Replace `SCENE_ID` with an ID from the search results. Omit `--video` to search 
 
 Semantic search sends the query and uncached shot descriptions or dialogue to `models.embedding` (default: `qwen/qwen3-embedding-8b`) and caches shot vectors locally. Similarity search reranks these results by frame color and layout. Use `--mode semantic` to skip frame comparison, or `--mode visual` to compare frames offline after `videoagent scenes`, with no model calls.
 
-### Research Mode
+### Workflow Mode
 
 ```
 GPU Memory: 8GB  
@@ -443,7 +443,7 @@ wget https://dl.fbaipublicfiles.com/imagebind/imagebind_huge.pth
 
 </div>
 
-### 🤖 **Research Mode LLM Configuration**
+### 🤖 **Workflow Mode LLM Configuration**
 
 ```bash
 # VideoAgent\environment\config\config.yml
@@ -470,7 +470,7 @@ llm:
 ### 🎯 **Usage**
 
 ```bash
-# From a configured Research workspace:
+# From a workspace configured for Workflow Mode:
 videoagent run
 # The console will output:
 User Requirement: ...

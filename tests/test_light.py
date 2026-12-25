@@ -50,25 +50,36 @@ class LightModeTests(unittest.TestCase):
 
     def test_old_workspace_and_temporary_override(self):
         cli.main(["init"])
+        self.assertEqual(yaml.safe_load(cli.CONFIG.read_text())["mode"], "workflow")
         original = "llm: {}\n"
         cli.CONFIG.write_text(original)
         cli.main(["init", "--mode", "light"])
-        with patch.object(cli.subprocess, "call", return_value=0) as research:
+        with patch.object(cli.subprocess, "call", return_value=0) as workflow:
             self.assertEqual(cli.main(["run"]), 0)
-            research.assert_called_once_with([sys.executable, str(cli.APP / "main.py")])
+            workflow.assert_called_once_with([sys.executable, str(cli.APP / "main.py")])
             self.reply("ok")
             self.assertEqual(cli.main(["run", "--mode", "light", "--harness", "chat", "--prompt", "test"]), 0)
         self.assertEqual(cli.CONFIG.read_text(), original)
         self.assertEqual(json.loads(self.requests[0].content)["model"], "~deepseek/deepseek-flash-latest")
 
-    def test_workspace_mode_and_explicit_research(self):
+    def test_workspace_mode_and_explicit_workflow(self):
         cli.main(["init", "--mode", "light"])
         self.assertEqual(yaml.safe_load(cli.CONFIG.read_text())["mode"], "light")
         with patch.object(cli.subprocess, "call", return_value=7):
-            self.assertEqual(cli.main(["run", "--mode", "research"]), 7)
+            self.assertEqual(cli.main(["run", "--mode", "workflow"]), 7)
         Path("environment/config/graph.txt").unlink()
         self.reply("ok")
         self.assertEqual(cli.main(["run", "--harness", "chat", "--prompt", "hello"]), 0)
+
+    def test_legacy_mode_alias(self):
+        cli.main(["init", "--mode", "research"])
+        self.assertEqual(yaml.safe_load(cli.CONFIG.read_text())["mode"], "workflow")
+        cli.CONFIG.write_text("mode: research\n")
+        with patch.object(cli.subprocess, "call", return_value=0) as workflow:
+            self.assertEqual(cli.main(["run"]), 0)
+            self.assertEqual(cli.main(["run", "--mode", "research"]), 0)
+            self.assertEqual(workflow.call_count, 2)
+        self.assertEqual(cli.CONFIG.read_text(), "mode: research\n")
 
     def test_one_shot_and_interactive_video(self):
         cli.CONFIG.parent.mkdir(parents=True)
@@ -112,7 +123,7 @@ class LightModeTests(unittest.TestCase):
         self.assertEqual(next(Path(".").glob("narration-*.wav")).read_bytes(), wav)
 
     def test_invalid_inputs_do_not_call_openrouter(self):
-        for args in (["--mode", "other"], ["--mode", "research", "--prompt", "x"],
+        for args in (["--mode", "other"], ["--mode", "workflow", "--prompt", "x"],
                      ["--mode", "light", "--harness", "chat", "--video", "file.txt", "--prompt", "x"]):
             with self.assertRaises(SystemExit):
                 cli.main(["run", *args])
@@ -158,7 +169,7 @@ class LightModeTests(unittest.TestCase):
             cli.main(["run"])
         self.assertFalse(self.requests)
 
-    def test_no_research_dependencies_needed(self):
+    def test_no_workflow_mode_dependencies_needed(self):
         result = subprocess.run(
             [sys.executable, "-c",
              "import sys, videoagent_cli; videoagent_cli.main(['run','--mode','light','--harness','chat']); "

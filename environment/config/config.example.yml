@@ -1,4 +1,4 @@
-mode: research
+mode: workflow
 
 # Light mode uses OPENROUTER_API_KEY. Override individual models as needed.
 harness: pi  # Set to chat for the classic Python-only client.
@@ -28,7 +28,7 @@ models:
 #   transcription: local:large-v3   # faster-whisper in-process (pip install faster-whisper)
 #   speech: none                    # disables generate_speech
 
-# Research mode
+# Workflow Mode
 llm:
   deepseek_api_key: ""
   deepseek_base_url: ""

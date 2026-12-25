@@ -34,7 +34,7 @@
 - **[2026.12.20]** **Light Mode** 现已支持 Ollama、vLLM、LM Studio 等提供的 OpenAI 兼容接口，并可通过 `faster-whisper` 在本地转写语音。[#20](https://github.com/HKUDS/VideoAgent/pull/20)
 - **[2026.12.16]** 新增本地镜头检测命令 `videoagent scenes`。在 Light Mode 中，可以让 [Pi](https://pi.dev/) 查看指定镜头并加入时间轴，无需切割原视频。
 - **[2026.12.15]** **Light Mode** 现已默认使用 **[Pi](https://pi.dev/)**。你可以用自然语言描述剪辑需求，预览效果并导出成片，原始素材保持不变。
-- **[2026.12.14]** 推出 **Light Mode**。仅需一个 [OpenRouter](https://openrouter.ai/) API Key，即可实现视频理解、语音转写与旁白合成，无需本地 GPU 或下载模型权重。原有研究框架完整保留在 [Research Mode](https://github.com/HKUDS/VideoAgent/tree/research-mode)。
+- **[2026.12.14]** 推出 **Light Mode**。仅需一个 [OpenRouter](https://openrouter.ai/) API Key，即可实现视频理解、语音转写与旁白合成，无需本地 GPU 或下载模型权重。原有框架完整保留在 [Workflow Mode](#workflow-mode)。
 
 ## 🚀 主要功能
 
@@ -177,7 +177,7 @@ videoagent run --mode light --resume
 
 使用 `videoagent run --mode light --harness chat` 可切回原来的纯 Python 对话模式，不依赖 Node.js 和 FFmpeg。
 
-在新目录运行 `videoagent init --mode light`，或在已有工作区的 `environment/config/config.yml` 中设置 `mode: light`。模型可参考[配置模板](environment/config/config.example.yml)中的 `models` 修改。命令行选项只覆盖当次运行。未指定模式的旧工作区默认走 Research；在已配置的 Research 工作区运行 `videoagent run --mode research` 即可切回。
+在新目录运行 `videoagent init --mode light`，或在已有工作区的 `environment/config/config.yml` 中设置 `mode: light`。模型可参考[配置模板](environment/config/config.example.yml)中的 `models` 修改。未指定模式时默认使用 **Workflow Mode**。运行 `videoagent run --mode workflow` 或 `videoagent run --mode light` 可临时切换模式，仅对本次运行生效。
 
 #### 查找和预览镜头
 
@@ -214,7 +214,7 @@ videoagent similar-shots coast.mp4 SCENE_ID --limit 3
 
 语义检索会将查询和未缓存的镜头描述或台词发送给 `models.embedding`（默认 `qwen/qwen3-embedding-8b`），并在本地缓存镜头向量。相似镜头检索默认结合画面颜色和构图重新排序。使用 `--mode semantic` 只比较语义；使用 `--mode visual` 则只需先运行 `videoagent scenes`，即可离线比较画面，无需调用模型。
 
-### Research Mode
+### Workflow Mode
 
 #### 从 PyPI 安装
 
@@ -351,7 +351,7 @@ wget https://dl.fbaipublicfiles.com/imagebind/imagebind_huge.pth
 </div>
 
 
-### 🤖 **Research Mode 的 LLM 配置**
+### 🤖 **Workflow Mode 的 LLM 配置**
 
 ```bash
 # VideoAgent\environment\config\config.yml 
@@ -378,7 +378,7 @@ llm:
 
 
 ```bash
-# 在已配置的 Research 工作区运行
+# 在已配置 Workflow Mode 的工作区运行
 videoagent run
 # 控制台将输出：
 User Requirement: ...
